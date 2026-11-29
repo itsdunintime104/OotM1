@@ -16,10 +16,19 @@ Done means, in Kakariko, the Castle Town market and Hyrule Field:
 ## The plan leads
 
 - The plan page has a **Path to 60** tab: the gap per scene, one current step, the next steps, the levers ranked by size, the parked work and a flaw log. The maintainer holds its link.
-- Work only on the current step. Every action names the step it serves. Other work goes to the parked list with its reason. It does not go into the session.
+- Work only on the current step. While the run queue waits, work only on the first open no-run track. Other work goes to the parked list with its reason. It does not go into the session.
 - Before you act, read the current step: its question, its test and its reading rule.
 - After a context compaction, or in a new session: read the Path to 60 tab, the task list and the last rows of `docs/experiments.md`. Then continue the current step.
 - Each periodic check and each review asks one question first: was the last action on the current step? If not, add a row to the flaw log.
+
+## Every piece of work has a ticket
+
+- Every task, agent brief, workflow lane, queue line and log line names one work-order line: `Ticket: OOT-NN · Path: <id>`.
+- The id is the current step (`S1` to `S5`), the first open track (`T1` to `T4`), or `OWNER:<ref>` for a recorded order of the maintainer. An order allows only the tickets its own record names.
+- Work with no ticket is not started. A lead that starts an agent or a workflow puts the work-order line first in the brief. An agent that gets a brief with no such line stops and asks for it.
+- Every open ticket has exactly one place: a step, a track, a parked row or the plan-upkeep ticket. The page build fails when that is not true.
+- The page build writes the machine-readable path state. The run gates read only that state. No script, periodic check or review moves the current step: the lead changes it in the plan data and cites the ledger row that applied the step's reading rule.
+- A ticket is In progress only when it belongs to the current step or the first open track, is the maintainer's, or is the plan-upkeep ticket.
 
 ## Method
 
@@ -39,6 +48,8 @@ Done means, in Kakariko, the Castle Town market and Hyrule Field:
 - Kakariko is read from the heavy-view save with Link standing still. The market and the field are read on their routes.
 - A hitch is a frame over 50 ms in the measured window: from the end of the load, 18,000 frames, with the window visible and no player input. A run with player input is void.
 - Runs start only through the run queue, and only when the Mac has been idle for 10 minutes and the game is closed. Never build while the game runs.
+- A queue line carries the path id and the ticket. The runner refuses a run when the pair is not the current step's, when the run's reading rule was not registered before the run, or while the maintainer's pause is set. Only the maintainer's word removes the pause.
+- A host goes into the game app only through the install script, with its file, hash and ticket registered. A host build names its ticket the same way. The maintainer's play host needs no ticket.
 - After each test, put the run settings and the save back.
 
 ## Records
