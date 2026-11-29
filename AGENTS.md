@@ -10,7 +10,7 @@ Done means, in Kakariko, the Castle Town market and Hyrule Field:
 
 - A median frame of 16.67 ms or less over 5 minutes.
 - At most 10 late frames per 1,000.
-- No frame over 50 ms after the first visit to an area.
+- No frame over 50 ms after the first visit to an area, read in the 18,000-frame window defined under Runs.
 - The same picture as the build before, and no GPU error line in the log.
 
 ## The plan leads
@@ -26,7 +26,7 @@ Done means, in Kakariko, the Castle Town market and Hyrule Field:
 1. Measure first. A lever with a measured ceiling under 0.3 ms gets no build.
 2. Work the biggest lever first, by measured size and confidence.
 3. Write the reading rule (which result means what) in the ledger before the run.
-4. No verdict without the GPU clock logged and equal on both sides. Use at least 3 alternated runs, or 10 in-run A/B blocks a side. Read GPU time, not frame time.
+4. No verdict without the GPU clock logged and equal on both sides. Separate runs: at least 3 alternated runs a side. In-run A/B: at least 3 runs, each with at least 10 blocks a side. Read GPU time, not frame time.
 5. Change one lever at a time.
 6. Two failed attempts on one lever send it back to diagnosis. No third variation, no retry loop, and no guard or special case that hides a symptom.
 7. Diagnosis uses evidence in this order: stored logs and the GPU profile, the clock log, reverse engineering of the game and the host, a Metal capture.
@@ -35,7 +35,7 @@ Done means, in Kakariko, the Castle Town market and Hyrule Field:
 
 ## Runs
 
-- Done setup: the built-in screen with the lid open, fullscreen (the host sets the screen to a fixed 60 Hz), docked mode, output height 1440, render scale 1.0, no dynamic resolution.
+- Done setup (owner, 29 Nov; it replaces the earlier Dell rule in `docs/experiments.md`): the built-in screen with the lid open, fullscreen. The screen is a 120 Hz variable-refresh screen; in fullscreen the host sets it to a fixed 60 Hz. Then docked mode, output height 1440, render scale 1.0, no dynamic resolution.
 - Kakariko is read from the heavy-view save with Link standing still. The market and the field are read on their routes.
 - A hitch is a frame over 50 ms in the measured window: from the end of the load, 18,000 frames, with the window visible and no player input. A run with player input is void.
 - Runs start only through the run queue, and only when the Mac has been idle for 10 minutes and the game is closed. Never build while the game runs.
