@@ -33,15 +33,15 @@ Done means, in Kakariko, the Castle Town market and Hyrule Field:
 
 ## Read the game first
 
-Maintainer rule, 30 Nov 2026. It leads every rule under Method and Runs.
+Maintainer rule, 30 Nov 2026. When a rule under Method or Runs conflicts with this section, this section wins.
 
-**Brute force** means: to run the game again and again (switches on and off, split runs, small variations) to find a cause or a fix, when nobody has read the game binary and the game data for that question. Brute force is not allowed.
+**Brute force** means: to run the game again and again (switches on and off, split runs, small variations) to find a cause or a fix, when the game binary has not been read with reverse engineering for that run's question. A read of the data alone, or a read for another question, does not count. A replay of a stored frame that drops or switches things to search for a cause counts as a run. Brute force is not allowed.
 
-- **Static first.** Before a game run on a question, read the game: its binary (with a reverse-engineering tool, or plain disassembly when the tool is down), its shader archives, its model and data files, the stored shader sources and the stored frames. Write what the read found in the ledger.
-- **Order of sources.** The game binary. The game data. The stored shader sources. The stored frames and logs. Builds of the same engine family. The web. A run comes last.
+- **Static first.** Before a game run on a question, read the game: its binary (with a reverse-engineering tool, or plain disassembly when the tool is down), its shader archives, its model and data files, the stored shader sources and the stored frames. Write in the ledger what was read (which functions, which files) and what the read found.
+- **Order of sources.** The game binary. The game data. The stored shader sources. The stored frames and logs. Other games built on the same engine, as a design reference. The web. A run comes last.
 - **Compute before you measure.** Take the size of a cost from the data when the data can give it: draw counts, triangles, bytes, shader work, the calls the game makes. A run then confirms a number. It does not search for one.
-- **A run needs a question and a prediction.** Its ledger row names the question that the static read could not answer, and the result that the read predicts. A run with no prediction is brute force.
-- **Chase the finding.** A finding that names an object, a function, a file, a shader or a data format is followed to its end before a new topic starts: what makes it, from which data, and what the M1 needs in its place. An open finding has a ledger row. It is not dropped without a closing line that says why.
+- **A run needs a question and a prediction.** Its ledger row names the question that the static read could not answer, and the result that the read predicts: a number with a range. A run with no such prediction is brute force.
+- **Chase the finding.** A finding that names an object, a function, a file, a shader or a data format is followed to its end before a new topic starts: what makes it, from which data, and what the M1 needs in its place. An open finding has a ledger row. A finding closes only at its end, or when the maintainer parks it.
 - **Fix the real cost.** When the read names the objects or the calculation that cost the time, the work is to make that calculation cheap on the M1. Small host changes around it do not replace that work.
 - **Research when the read stalls.** Search the web for prior art: the engine, the file formats, other ports, the documented limits of the GPU. If the search finds nothing, ask the maintainer for a browser tab. After two stuck rounds, research comes before a third attempt.
 - **Runs confirm.** One designed change gets one set of confirming runs (Method 4). A night of measurement runs with no change to confirm is brute force.

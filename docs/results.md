@@ -307,7 +307,7 @@ Steps 1 and 2 of the earlier plan are done (build 5 measured, GPU overlap stoppe
 
 The game's code is read with REA, an MCP server that drives Ghidra.
 
-Rule: measure with a run first. Read the game's code only when a log cannot answer the question and the answer changes what gets built.
+Rule (30 Nov 2026, it replaces "measure with a run first"): read the game first. See "Read the game first" in `AGENTS.md`. A run confirms a prediction from the read.
 
 What works:
 
@@ -320,14 +320,14 @@ Done so far:
 - The game keeps two sets of per-frame buffers and one main command buffer.
 - The barrier the game issues after each compute dispatch and texture copy, and the engine features that make texture copies (fog pre-pass depth, soft-edge depth, a shared copy helper for snapshot, picking and exposure). See "Results of 11 Nov".
 
-Planned, in this order, each behind its own gate:
+Planned on 12 Nov, in this order. The gates in the middle column are of that date and no longer hold: since 30 Nov a read of the game needs no run before it.
 
-| Question | Gate that must pass first | Why the game's code is needed |
+| Question | Gate of 12 Nov (no longer needed) | Why the game's code is needed |
 |---|---|---|
 | Which memory does the game rewrite in place each frame? | step 2 above shows a gain | a host diagnostic names the ranges first. The code is read only to explain a range the diagnostic names |
 | Where is the frame step computed and used, and does the game accept a step of 1.5? | a decision to build the 40 frames a second step | the step lives in game code and no log shows where |
 | Where do the 28 to 37 submissions a frame come from? | a GPU trace shows that pass boundaries are the cost | only the game's code shows why it flushes |
 
-Not planned: analysis of the whole module, more tooling, or reading code to confirm what a run already measured.
+Not planned: analysis of the whole module with no question, or more tooling for its own sake.
 
 Handling: decompiled code stays on the test machine. Only findings about behaviour are written down. No game file, key or extracted data is committed.
