@@ -324,7 +324,7 @@ Planned on 12 Nov, in this order. The gates in the middle column are of that dat
 
 | Question | Gate of 12 Nov (no longer needed) | Why the game's code is needed |
 |---|---|---|
-| Which memory does the game rewrite in place each frame? | step 2 above shows a gain | a host diagnostic names the ranges first. The code is read only to explain a range the diagnostic names |
+| Which memory does the game rewrite in place each frame? | step 2 above shows a gain | the code shows which ranges the game rewrites |
 | Where is the frame step computed and used, and does the game accept a step of 1.5? | a decision to build the 40 frames a second step | the step lives in game code and no log shows where |
 | Where do the 28 to 37 submissions a frame come from? | a GPU trace shows that pass boundaries are the cost | only the game's code shows why it flushes |
 
