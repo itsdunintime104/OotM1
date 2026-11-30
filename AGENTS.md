@@ -20,7 +20,7 @@ Done means, in Kakariko, the Castle Town market and Hyrule Field:
 - Game runs serve the current step only.
 - Before you act, read the current step: its question, its test and its reading rule.
 - After a context compaction, or in a new session: read the Path to 60 tab, the task list and the last rows of `docs/experiments.md`. Then continue the current step.
-- Each periodic check and each review asks one question first: did the last action carry a work-order line that the next section allows? If not, add a row to the flaw log.
+- Each periodic check and each review asks two questions first. One: did the last action carry a work-order line that the next section allows? Two: did the last run have a static read and a prediction in its ledger row ("Read the game first")? For each "no", add a row to the flaw log.
 
 ## Every piece of work has a ticket
 
@@ -31,15 +31,31 @@ Done means, in Kakariko, the Castle Town market and Hyrule Field:
 - The page build also writes the path state: one small file that names the current step, the first open track, their tickets and the open tickets. The checks before a run, a host install and a host build read only that file. No script, periodic check or review moves the current step: the lead changes it in the plan data and cites the ledger row that applied the step's reading rule.
 - A ticket is In progress only when it belongs to the current step or the first open track, is the maintainer's, or is OOT-83.
 
+## Read the game first
+
+Maintainer rule, 30 Nov 2026. It leads every rule under Method and Runs.
+
+**Brute force** means: to run the game again and again (switches on and off, split runs, small variations) to find a cause or a fix, when nobody has read the game binary and the game data for that question. Brute force is not allowed.
+
+- **Static first.** Before a game run on a question, read the game: its binary (with a reverse-engineering tool, or plain disassembly when the tool is down), its shader archives, its model and data files, the stored shader sources and the stored frames. Write what the read found in the ledger.
+- **Order of sources.** The game binary. The game data. The stored shader sources. The stored frames and logs. Builds of the same engine family. The web. A run comes last.
+- **Compute before you measure.** Take the size of a cost from the data when the data can give it: draw counts, triangles, bytes, shader work, the calls the game makes. A run then confirms a number. It does not search for one.
+- **A run needs a question and a prediction.** Its ledger row names the question that the static read could not answer, and the result that the read predicts. A run with no prediction is brute force.
+- **Chase the finding.** A finding that names an object, a function, a file, a shader or a data format is followed to its end before a new topic starts: what makes it, from which data, and what the M1 needs in its place. An open finding has a ledger row. It is not dropped without a closing line that says why.
+- **Fix the real cost.** When the read names the objects or the calculation that cost the time, the work is to make that calculation cheap on the M1. Small host changes around it do not replace that work.
+- **Research when the read stalls.** Search the web for prior art: the engine, the file formats, other ports, the documented limits of the GPU. If the search finds nothing, ask the maintainer for a browser tab. After two stuck rounds, research comes before a third attempt.
+- **Runs confirm.** One designed change gets one set of confirming runs (Method 4). A night of measurement runs with no change to confirm is brute force.
+- Addresses, decompiled code and game data stay on the local machine. They do not go into this repository.
+
 ## Method
 
-1. Measure first. A lever with a measured ceiling under 0.3 ms gets no build.
-2. Work the biggest lever first, by measured size and confidence.
+1. Size first, from the static read where it can give the size, else from a measurement. A lever with a ceiling under 0.3 ms gets no build.
+2. Work the biggest lever first, by size and confidence.
 3. Write the reading rule (which result means what) in the ledger before the run.
 4. No verdict without the GPU clock logged and equal on both sides. Separate runs: at least 3 alternated runs a side. In-run A/B: at least 3 runs, each with at least 10 blocks a side. Read GPU time, not frame time.
 5. Change one lever at a time.
 6. Two failed attempts on one lever send it back to diagnosis. No third variation, no retry loop, and no guard or special case that hides a symptom.
-7. Diagnosis uses evidence in this order: stored logs and the GPU profile, the clock log, reverse engineering of the game and the host, a Metal capture.
+7. Diagnosis uses the order of sources in "Read the game first". The clock log and a Metal capture belong to a run, so they come last.
 8. A profile gap before a render pass includes that pass's vertex work, because the pass start stamp is written after the vertex stage. Do not call that gap idle.
 9. Every claim cites a log line, a file line or a ledger row. Mark a claim you have not checked as a guess.
 
