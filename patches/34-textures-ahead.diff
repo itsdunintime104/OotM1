@@ -1,0 +1,120 @@
+diff --git a/dm/gfx/nvn/nvn_mtl.m b/dm/gfx/nvn/nvn_mtl.m
+index 4f40494af..67c388196 100644
+--- a/dm/gfx/nvn/nvn_mtl.m
++++ b/dm/gfx/nvn/nvn_mtl.m
+@@ -592,10 +592,14 @@ static void res_check(id r, const char *what, int reg) {
+         MLOG("[RED] missing residency #%d: %s slot %d %s %p (parent chain %d deep) allocated %lu B storage mode %lu%s", nbad, what, reg, is_tex ? "texture" : "buffer", (__bridge void *)a, hops, (unsigned long)a.allocatedSize, (unsigned long)a.storageMode,
+              t ? [NSString stringWithFormat:@" format %lu %lux%lu type %lu usage %#lx", (unsigned long)t.pixelFormat, (unsigned long)t.width, (unsigned long)t.height, (unsigned long)t.textureType, (unsigned long)t.usage].UTF8String : ""); }
+ }
++static _Thread_local uint64_t t_res_commit_ns; static _Thread_local unsigned t_res_commit_n;
++void mtl_res_commit_take(uint64_t *ns, unsigned *n) { *ns = t_res_commit_ns; *n = t_res_commit_n; t_res_commit_ns = 0; t_res_commit_n = 0; }
+ static void res_commit(void) {
++    uint64_t w0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+     pthread_mutex_lock(&g_res_mu); int did = 0;
+     if (g_res_dirty) { uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW); [g_res commit]; g_res_dirty = 0; g_rs_commits++; g_rs_commit_ns += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0; did = 1; }
+     pthread_mutex_unlock(&g_res_mu);
++    t_res_commit_ns += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - w0; t_res_commit_n += (unsigned)did;
+     if (did) alloc_step("residency commit");
+ }
+ static os_unfair_lock g_as_lk = OS_UNFAIR_LOCK_INIT;
+@@ -7821,6 +7825,13 @@ static uint32_t g_seen_done_xl[POOL_SEEN_WORDS] XL_SEC;
+ #define g_seen_done XLV(g_seen_done_xl)
+  static uint64_t g_seen_sub_xl XL_SEC = ~0ull;
+ #define g_seen_sub XLV(g_seen_sub_xl)
++static uint32_t g_ahead_todo[POOL_SEEN_WORDS]; static int g_ahead_n;
++static void ahead_mark(int id_, int on) {
++    if (id_ < 0 || id_ >= (int)(POOL_SEEN_WORDS * 32)) return;
++    uint32_t b = 1u << (id_ & 31), *w = &g_ahead_todo[(unsigned)id_ >> 5];
++    if (!(*w & b) == !on) return;
++    *w ^= b; g_ahead_n += on ? 1 : -1;
++}
+ static inline int pool_seen(int id_) { return id_ >= 0 && (g_seen_done[(unsigned)id_ >> 5] >> (id_ & 31) & 1); }
+ // An ID given another texture has not been read as that texture
+ static void pool_seen_clear(int id_) {
+@@ -7868,6 +7879,7 @@ void mtl_reg_tex(int tid, const tex_t *t, const view_t *v) {
+             nvn_hm_put(&g_treg_serial, &t->serial, (void *)(uintptr_t)(id_ + 1));
+         }
+         if (id_ < (1 << 20)) atomic_store_explicit(&g_tser[id_], t ? t->serial : 0, memory_order_release);
++        ahead_mark(id_, t && t->has_layout);
+     }
+     rmu_unlock();
+     {   // DM_NVN_TREG_ID=n logs every registration of texture ID n: what it holds from then on, and when (the frame being recorded)
+@@ -11730,9 +11742,51 @@ static uint32_t pool_seen_bytes(const uint64_t *q) {
+     for (unsigned k = 0; k < 4; k++) bits |= (uint32_t)((q[k] * 0x0102040810204080ull) >> 56) << (8 * k);
+     return bits;
+ }
++enum { AHEAD_FRAME_MAX = 32, AHEAD_LOG_FRAMES = 300 };
++static uint64_t ahead_frame_bytes(void) {
++    static int64_t v = -1; if (v < 0) { const char *e = getenv("DM_NVN_TEX_AHEAD"); v = e && atoi(e) > 0 ? (int64_t)atoi(e) << 20 : 0; if (v) MLOG("DM_NVN_TEX_AHEAD: up to %lld MB of registered textures a frame made before their first read", (long long)(v >> 20)); }
++    return (uint64_t)v;
++}
++static int ahead_wanted(int id_) {
++    if (id_ <= 0 || id_ >= g_ntreg) return 0;
++    const treg_t *r = &g_treg[id_]; const tex_t *t = &r->t;
++    if (!r->ok || r->gone || r->retired || r->view || !t->has_layout || !t->mem || !t->serial || t->d.target == NVN_TEXTURE_TARGET_BUFFER) return 0;
++    if (!tex_storage_live(t) || (t->pool && nvn_sparse_pool(t->pool)) || pool_unwritten_target(t)) return 0;
++    return !tex_get(t->serial) && !pkg_shared(t);
++}
++static void pool_ahead(void) {
++    static uint64_t last = ~0ull, said, made_n, made_b, made_ns, top_ns, full_n, up0; static unsigned cursor;
++    uint64_t room = ahead_frame_bytes(), f = atomic_load(&g_cur_frame);
++    if (!room || g_pcx_role || f == last) return;
++    last = f;
++    if (f >= said + AHEAD_LOG_FRAMES) {
++        if (made_n || g_pkg_uploads != up0) MLOG("textures made ahead up to frame %llu: %llu, %.1f MB, %.1f ms (longest frame %.1f ms); made at first use %llu; waiting %d; frames without room %llu; re-uploads in total %llu",
++            (unsigned long long)f, (unsigned long long)made_n, made_b / 1048576.0, made_ns / 1e6, top_ns / 1e6, (unsigned long long)(g_pkg_uploads - up0 - made_n), g_ahead_n, (unsigned long long)full_n, (unsigned long long)g_pkg_reuploads);
++        said = f; made_n = made_b = made_ns = top_ns = full_n = 0; up0 = g_pkg_uploads;
++    }
++    if (!g_ahead_n) return;
++    if (g_dev.currentAllocatedSize >= g_dev.recommendedMaxWorkingSetSize / 5 * 4) { full_n++; return; }
++    uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW), spent = 0; int made = 0;
++    for (unsigned k = 0; k <= POOL_SEEN_WORDS && g_ahead_n && made < AHEAD_FRAME_MAX; k++) {
++        unsigned w = cursor % POOL_SEEN_WORDS; int stop = 0;
++        for (uint32_t bits = g_ahead_todo[w]; bits && made < AHEAD_FRAME_MAX; bits &= bits - 1) {
++            int id_ = (int)w * 32 + __builtin_ctz(bits);
++            if (!ahead_wanted(id_)) { ahead_mark(id_, 0); continue; }
++            uint64_t size = pool_tex_size(&g_treg[id_].t);
++            if (made && spent + size > room) { stop = 1; break; }
++            ahead_mark(id_, 0); void *tv = NULL; (void)tex_fast_rid(id_, &tv);
++            made++; spent += size;
++        }
++        if (stop) break;
++        if (!g_ahead_todo[w]) cursor++;
++    }
++    uint64_t ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0;
++    made_n += (uint64_t)made; made_b += spent; made_ns += ns; if (ns > top_ns) top_ns = ns;
++}
+ static void pool_seen_scan(void) {
+     if (!g_seen_buf || g_seen_sub == g_sub_serial) return;
+     g_seen_sub = g_sub_serial;
++    pool_ahead();
+     uint64_t f = atomic_load(&g_cur_frame); if (f != g_walk_frame) { g_walk_frame = f; g_walk_spent = 0; g_walk_req = 0; }
+     const uint32_t *w = (const uint32_t *)g_seen_buf.contents; unsigned words = MIN((unsigned)g_ntreg / 32 + 1, (unsigned)POOL_SEEN_WORDS);
+     for (unsigned i = 0; i < words; i++) {
+diff --git a/dm/gfx/nvn/nvn_queue.inc b/dm/gfx/nvn/nvn_queue.inc
+index ebfee1cc6..0ec8265ed 100644
+--- a/dm/gfx/nvn/nvn_queue.inc
++++ b/dm/gfx/nvn/nvn_queue.inc
+@@ -118,7 +118,7 @@ static volatile uint32_t *nq_cpu_words[8]; static unsigned nq_cpu_words_n;
+ // Local diagnostic (hitch study, not for upstream): counts for the red line of a hold ended by force (nvn_rec.h hold_force). Threads in SyncWait for a sync the replay has not
+ // reached; in AcquireTexture for a present it has not reached; waiting for the submit lock; the replay's node (kind + 1, 0 = none), its queue and when it began
+ static _Atomic uint64_t nq_hd_sync, nq_hd_pres, nq_hd_sub, nq_hd_kind, nq_hd_queue, nq_hd_t0;
+-void mtl_hw_node_take(uint64_t *wait_ns,uint64_t *top_ns,const char **top_name); uint64_t mtl_hold_first_open(void);   // nvn_rec.h; for the "[stall]" lines: a replay node, a game SyncWait or a wait for the submit lock over 40 ms in play, 60 lines of each at most
++void mtl_hw_node_take(uint64_t *wait_ns,uint64_t *top_ns,const char **top_name); void mtl_res_commit_take(uint64_t *ns,unsigned *n); uint64_t mtl_hold_first_open(void);   // nvn_rec.h; for the "[stall]" lines: a replay node, a game SyncWait or a wait for the submit lock over 40 ms in play, 60 lines of each at most
+ void nvn_queue_hold_diag(uint64_t v[6]) { v[0]=atomic_load(&nq_hd_sync); v[1]=atomic_load(&nq_hd_pres); v[2]=atomic_load(&nq_hd_sub); v[3]=atomic_load(&nq_hd_kind); v[4]=atomic_load(&nq_hd_queue); v[5]=now_ns()-atomic_load(&nq_hd_t0); }
+ static int nq_pre_on(void) { static int v=-1; if(v<0) { const char *e=getenv("DM_NVN_PREENCODE"); v=e && atoi(e)>0 && mtl_hold_can(); LOG("[nvn] encode behind the gate: %s (DM_NVN_PREENCODE%s)", v?"on":"off", e && atoi(e)>0 && !v?"; it needs the encode thread, which is off":""); } return v; }
+ static int nq_cpu_word(volatile uint32_t *word) { for(unsigned i=0;i<8;i++) if(nq_cpu_words[i]==word) return 1; return 0; }
+@@ -377,10 +377,10 @@ static void *nq_worker(void *unused) {
+             nq_cost_end(cost); gfx_leave(); objc_autoreleasePoolPop(pool); pthread_mutex_unlock(&g_sub_mu);
+         }
+         atomic_store(&nq_hd_kind,0);   // local diagnostic (hitch study)
+-        {   uint64_t w, top, dt=now_ns()-atomic_load(&nq_hd_t0), hf=mtl_hold_first_open(); const char *tn; mtl_hw_node_take(&w,&top,&tn);
++        {   uint64_t w, top, dt=now_ns()-atomic_load(&nq_hd_t0), hf=mtl_hold_first_open(); const char *tn; mtl_hw_node_take(&w,&top,&tn); uint64_t rc_ns; unsigned rc_n; mtl_res_commit_take(&rc_ns,&rc_n);
+             static int said; static const char *const kind[5]={"commands","event wait","sync wait","fence","present"};
+-            if(dt>40000000ull && said<60 && dm_nvn_frame_count()>900) { said++; LOG("[stall] frame %llu: the replay's node (%s, queue %llu) took %.1f ms, %.1f ms of it in listed waits (the longest: %s, %.1f ms); a hold is %s after it; submission fence %llu, present %llu",
+-                (unsigned long long)dm_nvn_frame_count(),kind[n->kind<5?n->kind:0],(unsigned long long)q->serial,(double)dt/1e6,(double)w/1e6,tn,(double)top/1e6,hf?"open":"not open",(unsigned long long)fence,(unsigned long long)present); } }
++            if(dt>40000000ull && said<60 && dm_nvn_frame_count()>900) { said++; LOG("[stall] frame %llu: the replay's node (%s, queue %llu) took %.1f ms, %.1f ms of it in listed waits (the longest: %s, %.1f ms); residency commits %.1f ms (%u); a hold is %s after it; submission fence %llu, present %llu",
++                (unsigned long long)dm_nvn_frame_count(),kind[n->kind<5?n->kind:0],(unsigned long long)q->serial,(double)dt/1e6,(double)w/1e6,tn,(double)top/1e6,(double)rc_ns/1e6,rc_n,hf?"open":"not open",(unsigned long long)fence,(unsigned long long)present); } }
+         pthread_mutex_lock(&nq_mu); if(g5_e0) { uint64_t e=now_ns(); nq_g5.enc_ns+=e-g5_e0; nq_g5.enc_end=e; }
+         if(n->kind==NQ_PRESENT) { q->present=present; j->receipt->present=present; nq_pres_done[n->pres_index&7].index=n->pres_index; nq_pres_done[n->pres_index&7].fence=mtl_last_fence(); } if(fence) { q->physical=fence;
+             // Every signal of the node is a queued write, not only its last one. Since signals stay in the segment a node holds several: Ocarina of Time signals 19 events a frame
